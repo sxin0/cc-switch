@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AuxiliaryConfig, AuxiliaryQueueItem } from "@/types/proxy";
-import type { Provider } from "@/lib/api/failover";
+import type { Provider } from "@/types";
 
 export const auxiliaryApi = {
   // 获取辅助请求队列

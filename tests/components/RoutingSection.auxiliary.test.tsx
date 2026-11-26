@@ -7,10 +7,11 @@ vi.mock("react-i18next", () => ({
 }));
 
 // claude（第 0 项）在路由模式，其余应用 direct。
-// useQueries 的返回顺序与 PROXY_APP_IDS 一致。
+// useQueries 的返回顺序与 ROUTE_MODE_APP_IDS 一致。
 vi.mock("@tanstack/react-query", () => ({
   useQueries: () => [
     { data: { mode: "route", routeProviderId: "p1" } },
+    { data: { mode: "direct" } },
     { data: { mode: "direct" } },
     { data: { mode: "direct" } },
     { data: { mode: "direct" } },

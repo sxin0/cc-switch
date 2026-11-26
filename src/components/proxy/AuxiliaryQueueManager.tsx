@@ -53,7 +53,7 @@ import {
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import type { AuxiliaryQueueItem } from "@/types/proxy";
-import type { ProxyAppId } from "@/config/appConfig";
+import type { AppIdWith } from "@/config/appSpecs";
 import {
   useAuxiliaryQueue,
   useAvailableProvidersForAuxiliary,
@@ -66,7 +66,7 @@ import {
 } from "@/lib/query/auxiliary";
 
 interface AuxiliaryQueueManagerProps {
-  appType: ProxyAppId;
+  appType: AppIdWith<"localProxy">;
   disabled?: boolean;
 }
 

@@ -149,7 +149,8 @@ export function RoutingSection({ onOpenApp }: RoutingSectionProps) {
 
   // 辅助请求队列只对 Claude 开放：特征签名（x-claude-code-request-class）是
   // Anthropic Messages 入站格式独有的。接管中 = 模式不是 direct。
-  const claudeMode = modeQueries[PROXY_APP_IDS.indexOf("claude")]?.data?.mode;
+  const claudeMode =
+    modeQueries[ROUTE_MODE_APP_IDS.indexOf("claude")]?.data?.mode;
   const claudeAttached = claudeMode === "route" || claudeMode === "stack";
 
   const saveListen = async () => {
