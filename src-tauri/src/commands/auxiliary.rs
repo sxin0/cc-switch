@@ -5,6 +5,7 @@
 //! 目标场景：Claude Code Auto Mode 在执行 Bash 命令前发出的「安全分类器」请求
 //! 有客户端硬超时，把它分流到响应快的供应商并关掉思考可避免超时。
 
+use crate::app_config::AppType;
 use crate::database::AuxiliaryQueueItem;
 use crate::provider::Provider;
 use crate::store::AppState;
@@ -22,11 +23,11 @@ pub struct AuxiliaryConfig {
 ///
 /// 识别只认 Claude Code 的 `x-claude-code-request-class` 请求头；
 /// Codex / Gemini / GrokBuild 不会发这个头，永远不会命中。
-fn require_auxiliary_app(app_type: &str) -> Result<(), String> {
-    if app_type != crate::app_config::AppType::Claude.as_str() {
+fn require_auxiliary_app(app_type: &str) -> Result<AppType, String> {
+    if app_type != AppType::Claude.as_str() {
         return Err(format!("{app_type} 不支持辅助请求队列"));
     }
-    Ok(())
+    Ok(AppType::Claude)
 }
 
 /// 获取辅助请求队列
@@ -35,10 +36,10 @@ pub async fn get_auxiliary_queue(
     state: tauri::State<'_, AppState>,
     app_type: String,
 ) -> Result<Vec<AuxiliaryQueueItem>, String> {
-    require_auxiliary_app(&app_type)?;
+    let app = require_auxiliary_app(&app_type)?;
     state
         .db
-        .get_auxiliary_queue(&app_type)
+        .get_auxiliary_queue(&app)
         .map_err(|e| e.to_string())
 }
 
@@ -48,10 +49,10 @@ pub async fn get_available_providers_for_auxiliary(
     state: tauri::State<'_, AppState>,
     app_type: String,
 ) -> Result<Vec<Provider>, String> {
-    require_auxiliary_app(&app_type)?;
+    let app = require_auxiliary_app(&app_type)?;
     state
         .db
-        .get_available_providers_for_auxiliary(&app_type)
+        .get_available_providers_for_auxiliary(&app)
         .map_err(|e| e.to_string())
 }
 
@@ -62,15 +63,15 @@ pub async fn add_to_auxiliary_queue(
     app_type: String,
     provider_id: String,
 ) -> Result<(), String> {
-    require_auxiliary_app(&app_type)?;
+    let app = require_auxiliary_app(&app_type)?;
     state
         .db
-        .get_provider_by_id(&provider_id, &app_type)
+        .get_provider_by_id(&provider_id, &app)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("供应商不存在: {provider_id}"))?;
     state
         .db
-        .add_to_auxiliary_queue(&app_type, &provider_id)
+        .add_to_auxiliary_queue(&app, &provider_id)
         .map_err(|e| e.to_string())
 }
 
@@ -81,10 +82,10 @@ pub async fn remove_from_auxiliary_queue(
     app_type: String,
     provider_id: String,
 ) -> Result<(), String> {
-    require_auxiliary_app(&app_type)?;
+    let app = require_auxiliary_app(&app_type)?;
     state
         .db
-        .remove_from_auxiliary_queue(&app_type, &provider_id)
+        .remove_from_auxiliary_queue(&app, &provider_id)
         .map_err(|e| e.to_string())
 }
 
@@ -98,10 +99,10 @@ pub async fn reorder_auxiliary_queue(
     app_type: String,
     provider_ids: Vec<String>,
 ) -> Result<(), String> {
-    require_auxiliary_app(&app_type)?;
+    let app = require_auxiliary_app(&app_type)?;
     state
         .db
-        .reorder_auxiliary_queue(&app_type, &provider_ids)
+        .reorder_auxiliary_queue(&app, &provider_ids)
         .map_err(|e| e.to_string())
 }
 
@@ -113,10 +114,10 @@ pub async fn set_auxiliary_model(
     provider_id: String,
     model: Option<String>,
 ) -> Result<(), String> {
-    require_auxiliary_app(&app_type)?;
+    let app = require_auxiliary_app(&app_type)?;
     state
         .db
-        .set_auxiliary_model(&app_type, &provider_id, model.as_deref())
+        .set_auxiliary_model(&app, &provider_id, model.as_deref())
         .map_err(|e| e.to_string())
 }
 
@@ -126,10 +127,10 @@ pub async fn get_auxiliary_config(
     state: tauri::State<'_, AppState>,
     app_type: String,
 ) -> Result<AuxiliaryConfig, String> {
-    require_auxiliary_app(&app_type)?;
+    let app = require_auxiliary_app(&app_type)?;
     let config = state
         .db
-        .get_proxy_config_for_app(&app_type)
+        .get_proxy_config_for_app(&app)
         .await
         .map_err(|e| e.to_string())?;
     Ok(AuxiliaryConfig {
@@ -148,11 +149,11 @@ pub async fn set_auxiliary_config(
     app_type: String,
     config: AuxiliaryConfig,
 ) -> Result<(), String> {
-    require_auxiliary_app(&app_type)?;
+    let app = require_auxiliary_app(&app_type)?;
 
     let mut proxy_config = state
         .db
-        .get_proxy_config_for_app(&app_type)
+        .get_proxy_config_for_app(&app)
         .await
         .map_err(|e| e.to_string())?;
 

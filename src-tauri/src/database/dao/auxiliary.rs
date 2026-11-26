@@ -5,6 +5,7 @@
 //! 辅助请求队列服务于 Claude Code Auto Mode 在执行 Bash 命令前发出的「安全分类器」
 //! 请求：该请求有客户端硬超时，把它分流到响应快的供应商可避免超时。
 
+use crate::app_config::AppType;
 use crate::database::{lock_conn, Database};
 use crate::error::AppError;
 use crate::provider::Provider;
@@ -35,14 +36,17 @@ impl Database {
     ///
     /// 排序键是队列**自己**的 `auxiliary_sort_index`；为 NULL（v20 之前入队、
     /// 从未拖拽过）时回落到首页的 `sort_index`，所以升级后顺序保持不变。
-    pub fn get_auxiliary_queue(&self, app_type: &str) -> Result<Vec<AuxiliaryQueueItem>, AppError> {
+    pub fn get_auxiliary_queue(
+        &self,
+        app_type: &AppType,
+    ) -> Result<Vec<AuxiliaryQueueItem>, AppError> {
         let conn = lock_conn!(self.conn);
         Self::auxiliary_queue_on_conn(&conn, app_type)
     }
 
     fn auxiliary_queue_on_conn(
         conn: &rusqlite::Connection,
-        app_type: &str,
+        app_type: &AppType,
     ) -> Result<Vec<AuxiliaryQueueItem>, AppError> {
         let mut stmt = conn
             .prepare(
@@ -81,7 +85,7 @@ impl Database {
     /// 排序状态在第一次入队时就变得确定，不再依赖 NULL 的回落规则。
     pub fn add_to_auxiliary_queue(
         &self,
-        app_type: &str,
+        app_type: &AppType,
         provider_id: &str,
     ) -> Result<(), AppError> {
         let mut conn = lock_conn!(self.conn);
@@ -116,7 +120,7 @@ impl Database {
     /// `sort_index` / `id` 次级键兜底。
     pub fn reorder_auxiliary_queue(
         &self,
-        app_type: &str,
+        app_type: &AppType,
         ordered_ids: &[String],
     ) -> Result<(), AppError> {
         let mut conn = lock_conn!(self.conn);
@@ -133,7 +137,7 @@ impl Database {
 
     fn write_auxiliary_order(
         tx: &rusqlite::Transaction<'_>,
-        app_type: &str,
+        app_type: &AppType,
         ordered_ids: &[String],
     ) -> Result<(), AppError> {
         for (index, provider_id) in ordered_ids.iter().enumerate() {
@@ -154,7 +158,7 @@ impl Database {
     /// 一份看不见、却会在重新入队时突然复活的隐藏配置。
     pub fn set_auxiliary_model(
         &self,
-        app_type: &str,
+        app_type: &AppType,
         provider_id: &str,
         model: Option<&str>,
     ) -> Result<(), AppError> {
@@ -192,7 +196,7 @@ impl Database {
     /// 界面上看不见的残留配置，在重新入队时带着一个用户早已忘记的模型名复活。
     pub fn remove_from_auxiliary_queue(
         &self,
-        app_type: &str,
+        app_type: &AppType,
         provider_id: &str,
     ) -> Result<(), AppError> {
         let conn = lock_conn!(self.conn);
@@ -210,26 +214,11 @@ impl Database {
         Ok(())
     }
 
-    /// 清空辅助请求队列
-    #[allow(dead_code)]
-    pub fn clear_auxiliary_queue(&self, app_type: &str) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
-
-        conn.execute(
-            "UPDATE providers
-             SET in_classifier_queue = 0, classifier_sort_index = NULL, classifier_model = NULL
-             WHERE app_type = ?1",
-            [app_type],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-
-        Ok(())
-    }
-
     /// 检查供应商是否在辅助请求队列中
+    #[cfg(test)]
     pub fn is_in_auxiliary_queue(
         &self,
-        app_type: &str,
+        app_type: &AppType,
         provider_id: &str,
     ) -> Result<bool, AppError> {
         let conn = lock_conn!(self.conn);
@@ -251,7 +240,7 @@ impl Database {
     /// `Provider` 结构体加字段，进而牵动 dao/providers.rs 里多处 SELECT/INSERT 列清单。
     pub fn get_available_providers_for_auxiliary(
         &self,
-        app_type: &str,
+        app_type: &AppType,
     ) -> Result<Vec<Provider>, AppError> {
         let queued: HashSet<String> = self
             .get_auxiliary_queue(app_type)?
@@ -269,11 +258,12 @@ impl Database {
 
 #[cfg(test)]
 mod tests {
+    use crate::app_config::AppType;
     use crate::database::Database;
     use crate::provider::Provider;
     use serde_json::json;
 
-    fn seed(db: &Database, app_type: &str, id: &str) {
+    fn seed(db: &Database, app_type: &AppType, id: &str) {
         let provider = Provider::with_id(
             id.to_string(),
             format!("provider-{id}"),
@@ -286,39 +276,40 @@ mod tests {
     #[test]
     fn add_remove_roundtrip() {
         let db = Database::memory().expect("memory db");
-        seed(&db, "claude", "a");
+        seed(&db, &AppType::Claude, "a");
 
-        assert!(!db.is_in_auxiliary_queue("claude", "a").unwrap());
-        db.add_to_auxiliary_queue("claude", "a").unwrap();
-        assert!(db.is_in_auxiliary_queue("claude", "a").unwrap());
-        assert_eq!(db.get_auxiliary_queue("claude").unwrap().len(), 1);
+        assert!(!db.is_in_auxiliary_queue(&AppType::Claude, "a").unwrap());
+        db.add_to_auxiliary_queue(&AppType::Claude, "a").unwrap();
+        assert!(db.is_in_auxiliary_queue(&AppType::Claude, "a").unwrap());
+        assert_eq!(db.get_auxiliary_queue(&AppType::Claude).unwrap().len(), 1);
 
-        db.remove_from_auxiliary_queue("claude", "a").unwrap();
-        assert!(!db.is_in_auxiliary_queue("claude", "a").unwrap());
-        assert!(db.get_auxiliary_queue("claude").unwrap().is_empty());
+        db.remove_from_auxiliary_queue(&AppType::Claude, "a")
+            .unwrap();
+        assert!(!db.is_in_auxiliary_queue(&AppType::Claude, "a").unwrap());
+        assert!(db.get_auxiliary_queue(&AppType::Claude).unwrap().is_empty());
     }
 
     #[test]
     fn queue_is_scoped_per_app_type() {
         let db = Database::memory().expect("memory db");
-        seed(&db, "claude", "a");
-        seed(&db, "codex", "a");
+        seed(&db, &AppType::Claude, "a");
+        seed(&db, &AppType::Codex, "a");
 
-        db.add_to_auxiliary_queue("claude", "a").unwrap();
+        db.add_to_auxiliary_queue(&AppType::Claude, "a").unwrap();
 
-        assert_eq!(db.get_auxiliary_queue("claude").unwrap().len(), 1);
-        assert!(db.get_auxiliary_queue("codex").unwrap().is_empty());
+        assert_eq!(db.get_auxiliary_queue(&AppType::Claude).unwrap().len(), 1);
+        assert!(db.get_auxiliary_queue(&AppType::Codex).unwrap().is_empty());
     }
 
     #[test]
     fn available_providers_excludes_queued() {
         let db = Database::memory().expect("memory db");
-        seed(&db, "claude", "a");
-        seed(&db, "claude", "b");
-        db.add_to_auxiliary_queue("claude", "a").unwrap();
+        seed(&db, &AppType::Claude, "a");
+        seed(&db, &AppType::Claude, "b");
+        db.add_to_auxiliary_queue(&AppType::Claude, "a").unwrap();
 
         let available: Vec<String> = db
-            .get_available_providers_for_auxiliary("claude")
+            .get_available_providers_for_auxiliary(&AppType::Claude)
             .unwrap()
             .into_iter()
             .map(|p| p.id)
@@ -329,25 +320,32 @@ mod tests {
     #[tokio::test]
     async fn remove_does_not_delete_provider_health() {
         let db = Database::memory().expect("memory db");
-        seed(&db, "claude", "a");
-        db.add_to_auxiliary_queue("claude", "a").unwrap();
-        db.add_to_failover_queue("claude", "a").unwrap();
-        db.update_provider_health("a", "claude", false, Some("boom".to_string()))
-            .await
-            .unwrap();
+        seed(&db, &AppType::Claude, "a");
+        db.add_to_auxiliary_queue(&AppType::Claude, "a").unwrap();
+        db.add_to_failover_queue(&AppType::Claude, "a").unwrap();
+        db.update_provider_health_with_threshold(
+            "a",
+            &AppType::Claude,
+            false,
+            Some("boom".to_string()),
+            4,
+        )
+        .await
+        .unwrap();
         assert_eq!(
-            db.get_provider_health("a", "claude")
+            db.get_provider_health("a", &AppType::Claude)
                 .await
                 .unwrap()
                 .consecutive_failures,
             1
         );
 
-        db.remove_from_auxiliary_queue("claude", "a").unwrap();
+        db.remove_from_auxiliary_queue(&AppType::Claude, "a")
+            .unwrap();
 
         // 该供应商还在故障转移队列里，健康行必须保留（行被删掉时会回落成 0）
         assert_eq!(
-            db.get_provider_health("a", "claude")
+            db.get_provider_health("a", &AppType::Claude)
                 .await
                 .unwrap()
                 .consecutive_failures,
@@ -367,14 +365,14 @@ mod tests {
                 None,
             );
             provider.sort_index = Some(sort_index);
-            db.save_provider("claude", &provider).expect("save");
+            db.save_provider(&AppType::Claude, &provider).expect("save");
         }
 
-        db.add_to_auxiliary_queue("claude", "a").unwrap();
-        db.add_to_auxiliary_queue("claude", "b").unwrap();
-        db.add_to_auxiliary_queue("claude", "c").unwrap();
+        db.add_to_auxiliary_queue(&AppType::Claude, "a").unwrap();
+        db.add_to_auxiliary_queue(&AppType::Claude, "b").unwrap();
+        db.add_to_auxiliary_queue(&AppType::Claude, "c").unwrap();
 
-        let queue = db.get_auxiliary_queue("claude").unwrap();
+        let queue = db.get_auxiliary_queue(&AppType::Claude).unwrap();
         let ordered: Vec<String> = queue.iter().map(|i| i.provider_id.clone()).collect();
         assert_eq!(ordered, vec!["a", "b", "c"], "先入队的应排在前面");
         assert_eq!(
@@ -391,18 +389,18 @@ mod tests {
     fn reorder_persists_the_new_order() {
         let db = Database::memory().expect("memory db");
         for id in ["a", "b", "c"] {
-            seed(&db, "claude", id);
-            db.add_to_auxiliary_queue("claude", id).unwrap();
+            seed(&db, &AppType::Claude, id);
+            db.add_to_auxiliary_queue(&AppType::Claude, id).unwrap();
         }
 
         db.reorder_auxiliary_queue(
-            "claude",
+            &AppType::Claude,
             &["c".to_string(), "a".to_string(), "b".to_string()],
         )
         .unwrap();
 
         let ordered: Vec<String> = db
-            .get_auxiliary_queue("claude")
+            .get_auxiliary_queue(&AppType::Claude)
             .unwrap()
             .into_iter()
             .map(|item| item.provider_id)
@@ -414,17 +412,17 @@ mod tests {
     fn reorder_ignores_ids_outside_the_queue() {
         // 前端可能拿着一份刚被别处改过的旧列表；陌生 id 不应让整次重排失败
         let db = Database::memory().expect("memory db");
-        seed(&db, "claude", "a");
-        seed(&db, "claude", "outsider");
-        db.add_to_auxiliary_queue("claude", "a").unwrap();
+        seed(&db, &AppType::Claude, "a");
+        seed(&db, &AppType::Claude, "outsider");
+        db.add_to_auxiliary_queue(&AppType::Claude, "a").unwrap();
 
         db.reorder_auxiliary_queue(
-            "claude",
+            &AppType::Claude,
             &["outsider".to_string(), "a".to_string(), "ghost".to_string()],
         )
         .unwrap();
 
-        let queue = db.get_auxiliary_queue("claude").unwrap();
+        let queue = db.get_auxiliary_queue(&AppType::Claude).unwrap();
         assert_eq!(queue.len(), 1);
         assert_eq!(queue[0].provider_id, "a");
     }
@@ -432,14 +430,17 @@ mod tests {
     #[test]
     fn model_override_roundtrip_and_clearing() {
         let db = Database::memory().expect("memory db");
-        seed(&db, "claude", "a");
-        db.add_to_auxiliary_queue("claude", "a").unwrap();
-        assert_eq!(db.get_auxiliary_queue("claude").unwrap()[0].model, None);
+        seed(&db, &AppType::Claude, "a");
+        db.add_to_auxiliary_queue(&AppType::Claude, "a").unwrap();
+        assert_eq!(
+            db.get_auxiliary_queue(&AppType::Claude).unwrap()[0].model,
+            None
+        );
 
-        db.set_auxiliary_model("claude", "a", Some("  glm-4-flash  "))
+        db.set_auxiliary_model(&AppType::Claude, "a", Some("  glm-4-flash  "))
             .unwrap();
         assert_eq!(
-            db.get_auxiliary_queue("claude").unwrap()[0]
+            db.get_auxiliary_queue(&AppType::Claude).unwrap()[0]
                 .model
                 .as_deref(),
             Some("glm-4-flash"),
@@ -447,30 +448,37 @@ mod tests {
         );
 
         // 空白等同于清除
-        db.set_auxiliary_model("claude", "a", Some("   ")).unwrap();
-        assert_eq!(db.get_auxiliary_queue("claude").unwrap()[0].model, None);
+        db.set_auxiliary_model(&AppType::Claude, "a", Some("   "))
+            .unwrap();
+        assert_eq!(
+            db.get_auxiliary_queue(&AppType::Claude).unwrap()[0].model,
+            None
+        );
     }
 
     #[test]
     fn model_override_rejects_non_members() {
         let db = Database::memory().expect("memory db");
-        seed(&db, "claude", "a");
+        seed(&db, &AppType::Claude, "a");
 
-        assert!(db.set_auxiliary_model("claude", "a", Some("m")).is_err());
+        assert!(db
+            .set_auxiliary_model(&AppType::Claude, "a", Some("m"))
+            .is_err());
     }
 
     #[test]
     fn remove_clears_queue_private_columns() {
         let db = Database::memory().expect("memory db");
-        seed(&db, "claude", "a");
-        db.add_to_auxiliary_queue("claude", "a").unwrap();
-        db.set_auxiliary_model("claude", "a", Some("glm-4-flash"))
+        seed(&db, &AppType::Claude, "a");
+        db.add_to_auxiliary_queue(&AppType::Claude, "a").unwrap();
+        db.set_auxiliary_model(&AppType::Claude, "a", Some("glm-4-flash"))
             .unwrap();
 
-        db.remove_from_auxiliary_queue("claude", "a").unwrap();
-        db.add_to_auxiliary_queue("claude", "a").unwrap();
+        db.remove_from_auxiliary_queue(&AppType::Claude, "a")
+            .unwrap();
+        db.add_to_auxiliary_queue(&AppType::Claude, "a").unwrap();
 
-        let item = &db.get_auxiliary_queue("claude").unwrap()[0];
+        let item = &db.get_auxiliary_queue(&AppType::Claude).unwrap()[0];
         assert_eq!(item.model, None, "重新入队不应带回旧的模型覆写");
     }
 
@@ -487,7 +495,7 @@ mod tests {
                 None,
             );
             provider.sort_index = Some(sort_index);
-            db.save_provider("claude", &provider).expect("save");
+            db.save_provider(&AppType::Claude, &provider).expect("save");
         }
         db.conn
             .lock()
@@ -499,7 +507,7 @@ mod tests {
             .expect("seed legacy queue rows");
 
         let ordered: Vec<String> = db
-            .get_auxiliary_queue("claude")
+            .get_auxiliary_queue(&AppType::Claude)
             .unwrap()
             .into_iter()
             .map(|item| item.provider_id)
@@ -510,15 +518,24 @@ mod tests {
     #[test]
     fn provider_can_be_in_both_queues() {
         let db = Database::memory().expect("memory db");
-        seed(&db, "claude", "a");
+        seed(&db, &AppType::Claude, "a");
 
-        db.add_to_failover_queue("claude", "a").unwrap();
-        db.add_to_auxiliary_queue("claude", "a").unwrap();
+        db.add_to_failover_queue(&AppType::Claude, "a").unwrap();
+        db.add_to_auxiliary_queue(&AppType::Claude, "a").unwrap();
 
-        assert!(db.is_in_failover_queue("claude", "a").unwrap());
-        assert!(db.is_in_auxiliary_queue("claude", "a").unwrap());
+        assert!(db
+            .get_failover_queue(&AppType::Claude)
+            .unwrap()
+            .iter()
+            .any(|item| item.provider_id == "a"));
+        assert!(db.is_in_auxiliary_queue(&AppType::Claude, "a").unwrap());
 
-        db.remove_from_auxiliary_queue("claude", "a").unwrap();
-        assert!(db.is_in_failover_queue("claude", "a").unwrap());
+        db.remove_from_auxiliary_queue(&AppType::Claude, "a")
+            .unwrap();
+        assert!(db
+            .get_failover_queue(&AppType::Claude)
+            .unwrap()
+            .iter()
+            .any(|item| item.provider_id == "a"));
     }
 }
