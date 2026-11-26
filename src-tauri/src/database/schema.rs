@@ -5733,7 +5733,9 @@ mod tests {
     fn fresh_memory_database_has_classifier_columns() -> Result<(), AppError> {
         // Database::memory() 只跑 create_tables()，不跑迁移 —— 建表语句必须自带新列
         let db = Database::memory()?;
-        assert!(db.get_auxiliary_queue("claude")?.is_empty());
+        assert!(db
+            .get_auxiliary_queue(&crate::app_config::AppType::Claude)?
+            .is_empty());
         Ok(())
     }
 }
