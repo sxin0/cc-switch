@@ -1805,6 +1805,8 @@ impl Database {
                 default_cost_multiplier TEXT NOT NULL DEFAULT '1',
                 pricing_model_source TEXT NOT NULL DEFAULT 'response',
                 live_takeover_active INTEGER NOT NULL DEFAULT 0,
+                classifier_queue_enabled INTEGER NOT NULL DEFAULT 0,
+                classifier_force_thinking_off INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             )",
@@ -1832,6 +1834,8 @@ impl Database {
             ("default_cost_multiplier", "'1'"),
             ("pricing_model_source", "'response'"),
             ("live_takeover_active", "0"),
+            ("classifier_queue_enabled", "0"),
+            ("classifier_force_thinking_off", "1"),
             ("created_at", "datetime('now')"),
             ("updated_at", "datetime('now')"),
         ]
@@ -1856,6 +1860,7 @@ impl Database {
                 circuit_failure_threshold, circuit_success_threshold, circuit_timeout_seconds,
                 circuit_error_rate_threshold, circuit_min_requests,
                 default_cost_multiplier, pricing_model_source, live_takeover_active,
+                classifier_queue_enabled, classifier_force_thinking_off,
                 created_at, updated_at
             )
             SELECT {copied_columns} FROM proxy_config"
@@ -4667,7 +4672,7 @@ mod tests {
                     },
                 )?;
                 let proxy: (i64, i64) = conn.query_row(
-                    "SELECT classifier_queue_enabled, classifier_force_thinking_off FROM proxy_config",
+                    "SELECT classifier_queue_enabled, classifier_force_thinking_off FROM proxy_config WHERE app_type = 'claude'",
                     [],
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )?;
