@@ -269,7 +269,13 @@ export function AuxiliaryQueueManager({
           onValueChange={setSelectedProviderId}
           disabled={disabled || isProvidersLoading}
         >
-          <SelectTrigger className="flex-1">
+          <SelectTrigger
+            className="flex-1"
+            aria-label={t(
+              "proxy.auxiliaryQueue.selectProvider",
+              "选择供应商添加到队列",
+            )}
+          >
             <SelectValue
               placeholder={t(
                 "proxy.auxiliaryQueue.selectProvider",
