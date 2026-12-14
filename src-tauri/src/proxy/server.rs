@@ -2526,6 +2526,7 @@ data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\
                             .map(|value| value.as_str().to_string())
                             .unwrap_or_else(|| parts.uri.path().to_string()),
                         authorization: None,
+                        pin_header: None,
                         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
                     });
                     (
