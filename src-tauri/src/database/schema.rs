@@ -839,6 +839,7 @@ impl Database {
                     Self::add_column_if_missing(conn, table, column, "BOOLEAN NOT NULL DEFAULT 0")?;
                 }
             }
+            Self::migrate_v17_to_v18(conn)?;
             Self::migrate_v20_to_v21(conn)?;
             Self::migrate_v21_to_v22(conn)?;
             Ok(())
